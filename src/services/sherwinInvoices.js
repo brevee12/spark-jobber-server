@@ -5,6 +5,8 @@
  * line. "5 GAL" is the package, not a multiplier: qty 10 of a 5 GAL item is
  * 10 gallons. A quart is a quarter gallon. A negative price is a return.
  * Brushes, pails, and tubes are not gallons.
+ * A line that starts with "Color:" is the color of the gallon above it.
+ * The tint formula under that line is not a color and not a product.
  */
 
 const PAINT_SIZES = [
@@ -44,6 +46,63 @@ function invoiceGallons(lines) {
   return Math.round(paint.reduce((sum, line) => sum + line.gallons, 0) * 100) / 100;
 }
 
+/** The color name on a Sherwin line. The tint formula under it is not the color. */
+export function colorFromLine(line) {
+  const text = String(line || '').trim();
+  const labeled = text.match(/^(?:Color|Custom):\s*(.+)$/i);
+  if (labeled) {
+    const color = labeled[1]
+      .split(/\b(?:Location:|CCE\*|BAC Blend|Sher-Color|Thank You|SUBTOTAL)/i)[0]
+      .replace(/\s+/g, ' ')
+      .trim();
+    return color || null;
+  }
+  return null;
+}
+
+/** A return often prints the color name alone on the next line. */
+function bareReturnColor(line) {
+  const text = String(line || '').trim();
+  if (!/^[A-Za-z][A-Za-z ]{2,40}$/.test(text)) return null;
+  if (/^(thank you|original|page|sales|invoice|account|charge|cash|subtotal|receipt)$/i.test(text)) {
+    return null;
+  }
+  return text;
+}
+
+function productLines(part) {
+  const parsed = [];
+  let pending = null;
+  for (const raw of String(part || '').split('\n')) {
+    const text = raw.trim();
+    if (!text) continue;
+    const inline = text.match(/^(.*\s-?\d+\.\d{2})\s+((?:Color|Custom):.+)$/i);
+    const product = parseProductLine(inline ? inline[1].trim() : text);
+    if (product) {
+      if (inline) product.color = colorFromLine(inline[2]);
+      pending = product;
+      parsed.push(product);
+      continue;
+    }
+    const color = colorFromLine(text);
+    if (color && pending && !pending.color) pending.color = color;
+    else if (pending && !pending.color && pending.value < 0) {
+      const named = bareReturnColor(text);
+      if (named) pending.color = named;
+    }
+  }
+  return parsed;
+}
+
+function sameProduct(a, b) {
+  return (
+    a.salesNumber === b.salesNumber &&
+    a.qty === b.qty &&
+    a.value === b.value &&
+    a.description === b.description
+  );
+}
+
 export function parseSherwinInvoiceText(text) {
   const parts = String(text || '').split(/(?=ACCOUNT:)/);
   const byDoc = new Map();
@@ -57,10 +116,7 @@ export function parseSherwinInvoiceText(text) {
     const date = dateMatch ? `${dateMatch[3]}-${dateMatch[1]}-${dateMatch[2]}` : null;
     const amountMatch = part.match(/(?:CHARGE|CASH)[ \t]+\$([0-9,]+\.\d{2})/);
     const amount = amountMatch ? Number(amountMatch[1].replace(/,/g, '')) : null;
-    const lines = part
-      .split('\n')
-      .map((raw) => parseProductLine(raw.trim()))
-      .filter(Boolean);
+    const lines = productLines(part);
 
     const prev = byDoc.get(docNumber);
     if (!prev) {
@@ -68,8 +124,9 @@ export function parseSherwinInvoiceText(text) {
       continue;
     }
     for (const line of lines) {
-      const key = JSON.stringify(line);
-      if (!prev.lines.some((existing) => JSON.stringify(existing) === key)) prev.lines.push(line);
+      const existing = prev.lines.find((item) => sameProduct(item, line));
+      if (!existing) prev.lines.push(line);
+      else if (!existing.color && line.color) existing.color = line.color;
     }
     if (prev.amount == null) prev.amount = amount;
     if (!prev.jobNumber && jobNumber) {
