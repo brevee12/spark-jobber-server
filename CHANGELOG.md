@@ -13,7 +13,7 @@ merge date.
 
 ## Unreleased
 
-- **Sherwin expense colors.** Each gallon on a Jobber expense includes the color printed under it on the Sherwin invoice. The tint formula is not written as a product.
+- **Sherwin expense colors.** Each gallon on a Jobber expense includes the color printed under it on the Sherwin invoice. The tint formula is not written as a product. [#45](https://github.com/brevee12/spark-jobber-server/pull/45)
 - **Worker wages.** Can read one person’s gross pay from payroll journals, or from payable hours times the Jobber labour rate.
 - **Subcontractor checks.** A Jobber expense already entered under the subcontractor's first name is treated as the same check.
 - **Subcontractor checks.** A handwritten check is entered in QuickBooks under that vendor, in the same category as earlier checks, and on the Jobber job when the check names one. A check number already on the books is not entered again.
