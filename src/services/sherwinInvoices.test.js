@@ -91,4 +91,59 @@ assertEq(shop.gallons, 0, 'a bag is not gallons');
 const returned = invoices.find((invoice) => invoice.docNumber === '22222222222222');
 assertEq(returned.gallons, -0.75, 'return 2 gallons, keep 1 quart and 1 gallon');
 
+const colored = `
+ACCOUNT: 4206-8703-0
+INVOICE
+No. 09619154851226
+PO# 26124
+DATE: 12/02/2026
+6514-25514 GALLON K36W1051 EMERALD IN MT EW 1 60.45 60.45
+Color: SW6164 SVELTE SAGE
+CCE*Color Cast OZ 32 64 128
+Sher-Color Formula
+CHARGE $64.68
+`;
+const gumm = parseSherwinInvoiceText(colored)[0];
+assertEq(gumm.lines[0].color, 'SW6164 SVELTE SAGE', 'the color under a gallon is kept');
+assertEq(gumm.lines.length, 1, 'the tint formula is not another product');
+assertEq(gumm.gallons, 1, 'the colored line is one gallon');
+
+const stuck = parseSherwinInvoiceText(`
+ACCOUNT: 4206-8703-0
+No. 09619154851226
+PO# 26124
+DATE: 12/02/2026
+6514-25514 GALLON K36W1051 EMERALD IN MT EW 1 60.45 60.45 Color: SW6164 SVELTE SAGE Location: 212-C3
+CHARGE $64.68
+`);
+assertEq(stuck[0].lines[0].color, 'SW6164 SVELTE SAGE', 'a color stuck on the product line is kept');
+assertEq(stuck[0].lines[0].description, 'EMERALD IN MT EW', 'the color is not part of the product name');
+
+const custom = parseSherwinInvoiceText(`
+ACCOUNT: 4206-8703-0
+No. 09952112821126
+PO# 26122
+DATE: 11/12/2026
+6513-96483 GALLON B71T554 FORTE UR SA UD 1 139.49 139.49
+Custom: QR MATCH RED BROWN
+CCE*Color Cast OZ 32 64 128
+5012-51375 QUART S64T50 SHWD STN CLR TN BS 1 35.45 35.45
+Custom: MANUAL CLASSIC FRUITWOOD
+CHARGE $200.00
+`);
+assertEq(custom[0].lines[0].color, 'QR MATCH RED BROWN', 'a custom match is the color');
+assertEq(custom[0].lines[1].color, 'MANUAL CLASSIC FRUITWOOD', 'a custom stain color is kept');
+
+const returnedColor = parseSherwinInvoiceText(`
+ACCOUNT: 4206-8703-0
+No. 13954112821126
+PO# 26105
+DATE: 11/27/2026
+6514-25589 GALLON K37W1051 EMERALD IN SA EW 1 -60.45 -60.45
+MODERNE WHITE
+.
+ORIGINAL
+`);
+assertEq(returnedColor[0].lines[0].color, 'MODERNE WHITE', 'a return names the color on the next line');
+
 console.log('sherwinInvoices.test.js: all assertions passed');
