@@ -14,6 +14,7 @@ import {
   getQuote,
   introspectJobberSchema,
   listProducts,
+  editProduct,
   listTaxRates,
   listUsers,
   listVisitsForDay,
@@ -104,6 +105,7 @@ const JOBBER_OPS = [
   'delete_expense',
   'schedule_visit',
   'list_products',
+  'edit_product',
   'list_tax_rates',
   'list_users',
   'day_schedule',
@@ -267,6 +269,13 @@ async function runJobberAction(action = {}) {
     case 'list_products': {
       const products = await listProducts({ searchTerm: action.query });
       return { count: products.length, products };
+    }
+    case 'edit_product': {
+      return editProduct({
+        productId: action.productId || action.id,
+        unitPrice: action.unitPrice,
+        markup: action.markup,
+      });
     }
     case 'list_users': {
       const users = await listUsers();
@@ -567,7 +576,7 @@ export const toolDefinitions = [
   {
     name: 'jobber_batch',
     description:
-      'PREFERRED Jobber tool. ONE Allow for many ops: search_clients, search_quotes, search_requests, search_jobs, search_invoices, get_job/invoice/quote, create_client, create_quote, update_quote, create_job, create_invoice (draft unless markSent), create/delete expense, schedule_visit, list_products (price book), list_users (crew), day_schedule, set_visit_crew, reschedule_visit. For day-of crew changes prefer crew_schedule. For voice quote meetings prefer quote_meeting (plans client+quote create/update). create_client and create_quote ARE supported — do not claim they are missing. Job, quote, request, and invoice numbers are separate sequences; search_jobs jobNumber matches Job.jobNumber only. Does NOT write to QuickBooks.',
+      'PREFERRED Jobber tool. ONE Allow for many ops: search_clients, search_quotes, search_requests, search_jobs, search_invoices, get_job/invoice/quote, create_client, create_quote, update_quote, create_job, create_invoice (draft unless markSent), create/delete expense, schedule_visit, list_products (price book), edit_product (selling price and markup percentage only; does not change unit cost or prices already on quotes, jobs, or invoices), list_users (crew), day_schedule, set_visit_crew, reschedule_visit. For day-of crew changes prefer crew_schedule. For voice quote meetings prefer quote_meeting (plans client+quote create/update). create_client and create_quote ARE supported — do not claim they are missing. Job, quote, request, and invoice numbers are separate sequences; search_jobs jobNumber matches Job.jobNumber only. Does NOT write to QuickBooks.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -642,6 +651,20 @@ export const toolDefinitions = [
               typeName: { type: 'string', description: 'schema op: GraphQL type to describe' },
               root: { type: 'string', description: "schema op: 'query' or 'mutation' to list root fields" },
               filter: { type: 'string', description: 'schema op: regex on field names' },
+              productId: {
+                type: 'string',
+                description: 'edit_product: catalog item id from list_products',
+              },
+              unitPrice: {
+                type: 'number',
+                description:
+                  'edit_product: selling price (Jobber defaultUnitCost). Does not change the unit cost.',
+              },
+              markup: {
+                type: 'number',
+                description:
+                  'edit_product: markup percentage added to cost. 50 means the price is 1.5 times cost.',
+              },
             },
             required: ['op'],
           },

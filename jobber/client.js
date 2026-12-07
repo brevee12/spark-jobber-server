@@ -2040,6 +2040,69 @@ export async function listProducts({ searchTerm } = {}) {
   return out;
 }
 
+function moneyAmount(value) {
+  return Math.round(Number(value) * 100) / 100;
+}
+
+/**
+ * Selling price and/or markup for productsAndServicesEdit.
+ * unitPrice maps to Jobber defaultUnitCost (the customer price).
+ * markup is a percentage: 50 means the price is 1.5 times cost.
+ * This never sets internalUnitCost.
+ */
+export function buildProductEditInput({ unitPrice, markup } = {}) {
+  const input = {};
+  if (unitPrice != null && unitPrice !== '') {
+    const price = Number(unitPrice);
+    if (!Number.isFinite(price) || price < 0) {
+      throw new Error('unitPrice must be a non-negative number');
+    }
+    input.defaultUnitCost = moneyAmount(price);
+  }
+  if (markup != null && markup !== '') {
+    const pct = Number(markup);
+    if (!Number.isFinite(pct) || pct < 0) {
+      throw new Error('markup must be a non-negative percentage');
+    }
+    input.markup = moneyAmount(pct);
+  }
+  if (!('defaultUnitCost' in input) && !('markup' in input)) {
+    throw new Error('Provide unitPrice or markup');
+  }
+  return input;
+}
+
+const EDIT_PRODUCT = `
+  mutation EditProduct($productId: EncodedId!, $input: ProductsAndServicesEditInput!) {
+    productsAndServicesEdit(productOrServiceId: $productId, input: $input) {
+      productOrService { id name defaultUnitCost markup }
+      userErrors { message path }
+    }
+  }
+`;
+
+/**
+ * Update a catalog item's selling price and optional markup percentage.
+ * Does not change the unit cost, and does not change prices already on quotes, jobs, or invoices.
+ */
+export async function editProduct({ productId, unitPrice, markup, graphql = jobberGraphql } = {}) {
+  if (!productId) throw new Error('productId is required');
+  const input = buildProductEditInput({ unitPrice, markup });
+  const data = await graphql(EDIT_PRODUCT, { productId: String(productId), input });
+  const result = data?.productsAndServicesEdit;
+  if (result?.userErrors?.length) {
+    throw new Error(result.userErrors.map((e) => e.message).join('; '));
+  }
+  const product = result?.productOrService;
+  if (!product?.id) throw new Error('Jobber did not return the updated product');
+  return {
+    id: product.id,
+    name: product.name,
+    unitPrice: product.defaultUnitCost,
+    markup: product.markup ?? null,
+  };
+}
+
 const LIST_USERS = `
   query Users($first: Int!) {
     users(first: $first, filter: { status: ACTIVATED }) {
