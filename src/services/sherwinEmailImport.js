@@ -1,7 +1,8 @@
 /**
  * Read Sherwin-Williams invoice emails from Resend and post them on the
- * Jobber job named in PO#. Gallons come from the invoice, which QuickBooks
- * does not store. An invoice already on the job is updated, not duplicated.
+ * Jobber job named in PO#. Gallons and the color under each gallon come from
+ * the invoice, which QuickBooks does not store. An invoice already on the job
+ * is updated, not duplicated.
  * SHOP and other non-job POs are skipped.
  */
 
@@ -48,7 +49,8 @@ export function reflowSherwinText(text) {
   if (!flat) return '';
   return flat
     .replace(/ (?=(?:ACCOUNT:|No\.|PO#|DATE:|CHARGE|CASH)\b)/g, '\n')
-    .replace(/ (?=\d{3,4}-\d{3,5}\s)/g, '\n');
+    .replace(/ (?=\d{3,4}-\d{3,5}\s)/g, '\n')
+    .replace(/ (?=(?:Color:|Custom:))/gi, '\n');
 }
 
 export function parseSherwinEmailText(text) {
@@ -66,8 +68,10 @@ export function parseSherwinEmailText(text) {
 }
 
 function invoiceScore(invoice) {
+  const colors = (invoice.lines || []).filter((line) => line.color).length;
   return (
     (invoice.lines?.length || 0) +
+    colors * 0.05 +
     (invoice.amount != null ? 0.1 : 0) +
     (invoice.jobNumber ? 0.1 : 0)
   );

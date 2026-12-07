@@ -39,6 +39,14 @@ assertEq(parsed[0].jobNumber, '26095', 'po survives a line break');
 assertEq(parsed[0].gallons, 10, 'gallons survive a line break');
 assertEq(parsed[0].amount, 261.62, 'charge survives a line break');
 
+const withColor = parseSherwinEmailText(`
+ACCOUNT: 4206-8703-0 INVOICE No. 09619154851226 PO# 26124 DATE: 12/02/2026
+6514-25514 GALLON K36W1051 EMERALD IN MT EW 1 60.45 60.45 Color: SW6164 SVELTE SAGE
+CCE*Color Cast OZ 32 64 128 Sher-Color Formula CHARGE $64.68
+`);
+assertEq(withColor[0].lines[0].color, 'SW6164 SVELTE SAGE', 'reflow keeps the gallon color');
+assertEq(withColor[0].gallons, 1, 'reflow still counts the gallon');
+
 assertEq(
   isForwardingConfirmation({
     from: 'forwarding-noreply@google.com',
