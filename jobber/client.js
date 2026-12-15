@@ -1992,7 +1992,7 @@ const BUSINESS_TZ = () => process.env.JOBBER_TIMEZONE || 'America/Chicago';
 const LIST_PRODUCTS = `
   query Products($first: Int!, $after: String, $searchTerm: String) {
     products(first: $first, after: $after, searchTerm: $searchTerm) {
-      nodes { id name description category defaultUnitCost taxable visible }
+      nodes { id name description category defaultUnitCost internalUnitCost markup taxable visible }
       pageInfo { hasNextPage endCursor }
     }
   }
@@ -2030,6 +2030,8 @@ export async function listProducts({ searchTerm } = {}) {
         description: p.description || null,
         category: p.category,
         unitPrice: p.defaultUnitCost,
+        unitCost: p.internalUnitCost ?? null,
+        markup: p.markup ?? null,
         taxable: p.taxable,
         visible: p.visible,
       }))
@@ -2101,6 +2103,112 @@ export async function editProduct({ productId, unitPrice, markup, graphql = jobb
     unitPrice: product.defaultUnitCost,
     markup: product.markup ?? null,
   };
+}
+
+const PRODUCT_CATEGORIES = new Set(['PRODUCT', 'SERVICE']);
+
+/**
+ * Input for productsAndServicesCreate.
+ * unitPrice is the selling price (Jobber defaultUnitCost).
+ * internalUnitCost is what the company pays. markup is a percentage.
+ */
+export function buildProductCreateInput({
+  name,
+  unitPrice,
+  internalUnitCost,
+  markup,
+  category = 'PRODUCT',
+  taxable,
+  description,
+} = {}) {
+  const trimmed = String(name || '').trim();
+  if (!trimmed) throw new Error('name is required');
+  if (unitPrice == null || unitPrice === '') throw new Error('unitPrice is required');
+  const price = Number(unitPrice);
+  if (!Number.isFinite(price) || price < 0) {
+    throw new Error('unitPrice must be a non-negative number');
+  }
+  const cat = String(category || 'PRODUCT').trim().toUpperCase();
+  if (!PRODUCT_CATEGORIES.has(cat)) throw new Error('category must be PRODUCT or SERVICE');
+  const input = {
+    name: trimmed,
+    defaultUnitCost: moneyAmount(price),
+    category: cat,
+  };
+  if (typeof taxable === 'boolean') input.taxable = taxable;
+  if (markup != null && markup !== '') {
+    const pct = Number(markup);
+    if (!Number.isFinite(pct) || pct < 0) {
+      throw new Error('markup must be a non-negative percentage');
+    }
+    input.markup = moneyAmount(pct);
+  }
+  if (internalUnitCost != null && internalUnitCost !== '') {
+    const cost = Number(internalUnitCost);
+    if (!Number.isFinite(cost) || cost < 0) {
+      throw new Error('internalUnitCost must be a non-negative number');
+    }
+    input.internalUnitCost = moneyAmount(cost);
+  }
+  if (description) input.description = String(description);
+  return input;
+}
+
+const CREATE_PRODUCT = `
+  mutation CreateProduct($input: ProductsAndServicesInput!) {
+    productsAndServicesCreate(input: $input) {
+      productOrService {
+        id name description category defaultUnitCost internalUnitCost markup taxable visible
+      }
+      userErrors { message path }
+    }
+  }
+`;
+
+function mapProduct(product) {
+  return {
+    id: product.id,
+    name: product.name,
+    description: product.description || null,
+    category: product.category,
+    unitPrice: product.defaultUnitCost,
+    unitCost: product.internalUnitCost ?? null,
+    markup: product.markup ?? null,
+    taxable: product.taxable,
+    visible: product.visible,
+  };
+}
+
+/**
+ * Add one Products & Services item. Does not change any other catalog row.
+ */
+export async function createProduct({
+  name,
+  unitPrice,
+  internalUnitCost,
+  markup,
+  category,
+  taxable,
+  description,
+  graphql = jobberGraphql,
+} = {}) {
+  const input = buildProductCreateInput({
+    name,
+    unitPrice,
+    internalUnitCost,
+    markup,
+    category,
+    taxable,
+    description,
+  });
+  const data = await graphql(CREATE_PRODUCT, { input });
+  const result = data?.productsAndServicesCreate;
+  if (result?.userErrors?.length) {
+    throw new Error(result.userErrors.map((e) => e.message).join('; '));
+  }
+  const product = result?.productOrService;
+  if (!product?.id) throw new Error('Jobber did not return the new product');
+  return mapProduct(product);
 }
 
 const LIST_USERS = `

@@ -13,6 +13,7 @@ merge date.
 
 ## Unreleased
 
+- **Price book create.** Can add one Products & Services item, including the unit cost. Listing the price book also returns that cost and the markup. Editing an existing item still changes only the selling price and markup.
 - **Worker wages.** Can read one person’s gross pay from payroll journals, or from payable hours times the Jobber labour rate.
 - **Subcontractor checks.** A Jobber expense already entered under the subcontractor's first name is treated as the same check.
 - **Subcontractor checks.** A handwritten check is entered in QuickBooks under that vendor, in the same category as earlier checks, and on the Jobber job when the check names one. A check number already on the books is not entered again.

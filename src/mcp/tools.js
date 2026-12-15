@@ -15,6 +15,7 @@ import {
   introspectJobberSchema,
   listProducts,
   editProduct,
+  createProduct,
   listTaxRates,
   listUsers,
   listVisitsForDay,
@@ -106,6 +107,7 @@ const JOBBER_OPS = [
   'schedule_visit',
   'list_products',
   'edit_product',
+  'create_product',
   'list_tax_rates',
   'list_users',
   'day_schedule',
@@ -275,6 +277,17 @@ async function runJobberAction(action = {}) {
         productId: action.productId || action.id,
         unitPrice: action.unitPrice,
         markup: action.markup,
+      });
+    }
+    case 'create_product': {
+      return createProduct({
+        name: action.name,
+        unitPrice: action.unitPrice,
+        internalUnitCost: action.internalUnitCost,
+        markup: action.markup,
+        category: action.category,
+        taxable: action.taxable,
+        description: action.description,
       });
     }
     case 'list_users': {
@@ -576,7 +589,7 @@ export const toolDefinitions = [
   {
     name: 'jobber_batch',
     description:
-      'PREFERRED Jobber tool. ONE Allow for many ops: search_clients, search_quotes, search_requests, search_jobs, search_invoices, get_job/invoice/quote, create_client, create_quote, update_quote, create_job, create_invoice (draft unless markSent), create/delete expense, schedule_visit, list_products (price book), edit_product (selling price and markup percentage only; does not change unit cost or prices already on quotes, jobs, or invoices), list_users (crew), day_schedule, set_visit_crew, reschedule_visit. For day-of crew changes prefer crew_schedule. For voice quote meetings prefer quote_meeting (plans client+quote create/update). create_client and create_quote ARE supported — do not claim they are missing. Job, quote, request, and invoice numbers are separate sequences; search_jobs jobNumber matches Job.jobNumber only. Does NOT write to QuickBooks.',
+      'PREFERRED Jobber tool. ONE Allow for many ops: search_clients, search_quotes, search_requests, search_jobs, search_invoices, get_job/invoice/quote, create_client, create_quote, update_quote, create_job, create_invoice (draft unless markSent), create/delete expense, schedule_visit, list_products (price book), edit_product (selling price and markup percentage only; does not change unit cost or prices already on quotes, jobs, or invoices), create_product (one new catalog item, including unit cost), list_users (crew), day_schedule, set_visit_crew, reschedule_visit. For day-of crew changes prefer crew_schedule. For voice quote meetings prefer quote_meeting (plans client+quote create/update). create_client and create_quote ARE supported — do not claim they are missing. Job, quote, request, and invoice numbers are separate sequences; search_jobs jobNumber matches Job.jobNumber only. Does NOT write to QuickBooks.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -663,7 +676,19 @@ export const toolDefinitions = [
               markup: {
                 type: 'number',
                 description:
-                  'edit_product: markup percentage added to cost. 50 means the price is 1.5 times cost.',
+                  'edit_product or create_product: markup percentage added to cost. 50 means the price is 1.5 times cost.',
+              },
+              internalUnitCost: {
+                type: 'number',
+                description: 'create_product: what the company pays per unit. edit_product cannot set this.',
+              },
+              category: {
+                type: 'string',
+                description: 'create_product: PRODUCT or SERVICE',
+              },
+              taxable: {
+                type: 'boolean',
+                description: 'create_product: whether the item is taxable',
               },
             },
             required: ['op'],
