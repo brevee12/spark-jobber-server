@@ -69,6 +69,7 @@ import {
   postQboUnpaidBill,
   postQboVendorCredit,
   deleteQboTransaction,
+  getQboTransaction,
   getQboAccounts,
   getQboTaxSettings,
   getQboCashSummary,
@@ -1114,9 +1115,9 @@ export const toolDefinitions = [
     },
   },
   {
-    name: 'qbo_delete_transaction',
+    name: 'qbo_get_transaction',
     description:
-      'WRITE to QuickBooks: delete a Purchase or Deposit. Requires its own Allow.',
+      'Read one QuickBooks Purchase, Deposit, Bill, or VendorCredit by Id. Does not change the books. Use this to confirm a record before qbo_delete_transaction.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1126,7 +1127,26 @@ export const toolDefinitions = [
         },
         transactionType: {
           type: 'string',
-          description: "'purchase' or 'deposit'",
+          description: "'purchase', 'deposit', 'bill', or 'vendorcredit'",
+        },
+      },
+      required: ['transactionId', 'transactionType'],
+    },
+  },
+  {
+    name: 'qbo_delete_transaction',
+    description:
+      'WRITE to QuickBooks: delete a Purchase, Deposit, Bill, or VendorCredit. Read the record first and confirm the Id and amount. Requires its own Allow.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        transactionId: {
+          type: 'string',
+          description: 'QBO transaction Id',
+        },
+        transactionType: {
+          type: 'string',
+          description: "'purchase', 'deposit', 'bill', or 'vendorcredit'",
         },
       },
       required: ['transactionId', 'transactionType'],
@@ -1512,6 +1532,15 @@ export async function callTool(name, args = {}) {
             txnDate: args.txnDate,
             memo: args.memo,
             lines: args.lines,
+          })
+        );
+      }
+
+      case 'qbo_get_transaction': {
+        return ok(
+          await getQboTransaction({
+            transactionId: args.transactionId,
+            transactionType: args.transactionType,
           })
         );
       }
