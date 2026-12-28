@@ -4,8 +4,8 @@ Every write made to QuickBooks through the MCP server (from approvals in the
 Cursor chat). Newest first. Each QBO record's memo also carries the bank
 description and SimpleFIN id, so it can be found in QBO by searching the memo.
 
-**Undo:** `qbo_delete_transaction` with the QBO id (Purchase or Deposit), or
-delete the record in QBO. Transfers: delete in QBO.
+**Undo:** `qbo_delete_transaction` with the QBO id (Purchase, Deposit, Bill, or
+VendorCredit), or delete the record in QBO. Transfers: delete in QBO.
 
 **Adding entries:** after any approved write batch, the agent appends a section
 here (date, brief #, what, QBO ids) and commits it.
