@@ -13,6 +13,7 @@ merge date.
 
 ## Unreleased
 
+- **Unpaid owner reimbursement.** Can create an unpaid QuickBooks Bill or VendorCredit for an existing vendor (default Reimbursement Brennan). The bill stays unpaid; this does not record a payment or a Jobber expense.
 - **Price book create.** Can add one Products & Services item, including the unit cost. Listing the price book also returns that cost and the markup. Editing an existing item still changes only the selling price and markup.
 - **Worker wages.** Can read one person’s gross pay from payroll journals, or from payable hours times the Jobber labour rate.
 - **Subcontractor checks.** A Jobber expense already entered under the subcontractor's first name is treated as the same check.

@@ -66,6 +66,8 @@ import {
   postQboCreditCardCredit,
   postQboDeposit,
   postQboTransfer,
+  postQboUnpaidBill,
+  postQboVendorCredit,
   deleteQboTransaction,
   getQboAccounts,
   getQboTaxSettings,
@@ -1033,6 +1035,85 @@ export const toolDefinitions = [
     },
   },
   {
+    name: 'qbo_create_bill',
+    description:
+      'WRITE to QuickBooks: create an unpaid Bill (accounts payable) for an existing vendor. Default vendor is Reimbursement Brennan (id 12). Leaves the bill unpaid — do not use this to mark Brennan reimbursed, and do not follow with a BillPayment unless he has actually been paid. Never use qbo_create_expense for owner-reimbursable amounts (that records a paid Purchase). Does not create vendors or accounts. Requires its own Allow — do not batch with Jobber.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        vendorId: {
+          type: 'string',
+          description: 'Existing QBO Vendor Id. Defaults to 12 (Reimbursement Brennan).',
+        },
+        vendorName: {
+          type: 'string',
+          description: 'Existing vendor DisplayName if vendorId is omitted.',
+        },
+        txnDate: {
+          type: 'string',
+          description: 'YYYY-MM-DD used when a line omits date',
+        },
+        dueDate: { type: 'string', description: 'Optional due date YYYY-MM-DD' },
+        memo: { type: 'string', description: 'Private note' },
+        lines: {
+          type: 'array',
+          description:
+            'Bill lines. Each needs amount (positive), expenseAccountId, description, and date (YYYY-MM-DD). Lines on different dates become separate unpaid bills.',
+          items: {
+            type: 'object',
+            properties: {
+              amount: { type: 'number' },
+              expenseAccountId: { type: 'string', description: 'Existing QBO expense Account Id' },
+              description: { type: 'string' },
+              date: { type: 'string', description: 'YYYY-MM-DD' },
+            },
+            required: ['amount', 'expenseAccountId', 'description'],
+          },
+        },
+      },
+      required: ['lines'],
+    },
+  },
+  {
+    name: 'qbo_create_vendor_credit',
+    description:
+      'WRITE to QuickBooks: create a VendorCredit against an existing vendor (default Reimbursement Brennan, id 12). Use for a credit owed by that vendor, including a negative reimbursement line. Does not pay a bill and does not create a BillPayment. Does not create vendors or accounts. Requires its own Allow — do not batch with Jobber.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        vendorId: {
+          type: 'string',
+          description: 'Existing QBO Vendor Id. Defaults to 12 (Reimbursement Brennan).',
+        },
+        vendorName: {
+          type: 'string',
+          description: 'Existing vendor DisplayName if vendorId is omitted.',
+        },
+        txnDate: {
+          type: 'string',
+          description: 'YYYY-MM-DD used when a line omits date',
+        },
+        memo: { type: 'string', description: 'Private note' },
+        lines: {
+          type: 'array',
+          description:
+            'Credit lines. Each needs amount (positive or negative), expenseAccountId, description, and date (YYYY-MM-DD). Negative amounts are stored as a positive vendor credit.',
+          items: {
+            type: 'object',
+            properties: {
+              amount: { type: 'number' },
+              expenseAccountId: { type: 'string', description: 'Existing QBO expense Account Id' },
+              description: { type: 'string' },
+              date: { type: 'string', description: 'YYYY-MM-DD' },
+            },
+            required: ['amount', 'expenseAccountId', 'description'],
+          },
+        },
+      },
+      required: ['lines'],
+    },
+  },
+  {
     name: 'qbo_delete_transaction',
     description:
       'WRITE to QuickBooks: delete a Purchase or Deposit. Requires its own Allow.',
@@ -1402,6 +1483,37 @@ export async function callTool(name, args = {}) {
           memo: args.memo,
         });
         return ok(transfer);
+      }
+
+      case 'qbo_create_bill': {
+        if (!Array.isArray(args.lines) || args.lines.length === 0) {
+          throw new Error('lines are required');
+        }
+        return ok(
+          await postQboUnpaidBill({
+            vendorId: args.vendorId,
+            vendorName: args.vendorName,
+            txnDate: args.txnDate,
+            dueDate: args.dueDate,
+            memo: args.memo,
+            lines: args.lines,
+          })
+        );
+      }
+
+      case 'qbo_create_vendor_credit': {
+        if (!Array.isArray(args.lines) || args.lines.length === 0) {
+          throw new Error('lines are required');
+        }
+        return ok(
+          await postQboVendorCredit({
+            vendorId: args.vendorId,
+            vendorName: args.vendorName,
+            txnDate: args.txnDate,
+            memo: args.memo,
+            lines: args.lines,
+          })
+        );
       }
 
       case 'qbo_delete_transaction': {

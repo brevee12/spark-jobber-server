@@ -1135,3 +1135,250 @@ export async function getQboAccounts({ filter, accountType } = {}) {
     balance: a.CurrentBalanceWithSubAccounts ?? a.CurrentBalance ?? null,
   }));
 }
+
+/** Owner reimbursement vendor already on the books. Override with QBO_REIMBURSEMENT_VENDOR_ID. */
+export const DEFAULT_REIMBURSEMENT_VENDOR_ID = '12';
+export const DEFAULT_REIMBURSEMENT_VENDOR_NAME = 'Reimbursement Brennan';
+
+function reimbursementVendorId() {
+  return String(process.env.QBO_REIMBURSEMENT_VENDOR_ID || DEFAULT_REIMBURSEMENT_VENDOR_ID);
+}
+
+function firstQueryRow(qr, key) {
+  const rows = qr?.[key];
+  if (!rows) return null;
+  return Array.isArray(rows) ? rows[0] || null : rows;
+}
+
+function sqlSafe(value) {
+  return String(value).replace(/'/g, '');
+}
+
+function isoDate(value, label) {
+  const date = String(value || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    throw new Error(`${label} must be YYYY-MM-DD`);
+  }
+  return date;
+}
+
+function moneyAmount(value, label) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n === 0) {
+    throw new Error(`${label} must be a non-zero number`);
+  }
+  return Math.round(n * 100) / 100;
+}
+
+/**
+ * Look up an existing vendor. Never creates a vendor.
+ * Defaults to Reimbursement Brennan (id 12) when neither id nor name is given.
+ */
+async function requireExistingVendor({ vendorId, vendorName } = {}) {
+  if (vendorId) {
+    const vendor = firstQueryRow(
+      await qboQuery(
+        `SELECT Id, DisplayName, Active FROM Vendor WHERE Id = '${sqlSafe(vendorId)}'`
+      ),
+      'Vendor'
+    );
+    if (!vendor?.Id) {
+      throw new Error(`Vendor ${vendorId} was not found in QuickBooks. This tool does not create vendors.`);
+    }
+    if (vendor.Active === false) {
+      throw new Error(`Vendor ${vendor.DisplayName || vendorId} is inactive in QuickBooks`);
+    }
+    return vendor;
+  }
+
+  const name = String(vendorName || DEFAULT_REIMBURSEMENT_VENDOR_NAME).trim();
+  if (!vendorName) {
+    return requireExistingVendor({ vendorId: reimbursementVendorId() });
+  }
+  const vendor = firstQueryRow(
+    await qboQuery(
+      `SELECT Id, DisplayName, Active FROM Vendor WHERE DisplayName = '${sqlSafe(name)}' MAXRESULTS 1`
+    ),
+    'Vendor'
+  );
+  if (!vendor?.Id) {
+    throw new Error(`Vendor "${name}" was not found in QuickBooks. This tool does not create vendors.`);
+  }
+  if (vendor.Active === false) {
+    throw new Error(`Vendor ${vendor.DisplayName || name} is inactive in QuickBooks`);
+  }
+  return vendor;
+}
+
+/** Look up an existing account by Id. Never creates an account. */
+async function requireExistingAccount(accountId) {
+  if (!accountId) throw new Error('expenseAccountId is required');
+  const account = firstQueryRow(
+    await qboQuery(
+      `SELECT Id, Name, AccountType, Active FROM Account WHERE Id = '${sqlSafe(accountId)}'`
+    ),
+    'Account'
+  );
+  if (!account?.Id) {
+    throw new Error(
+      `QuickBooks account ${accountId} was not found. This tool does not create accounts.`
+    );
+  }
+  if (account.Active === false) {
+    throw new Error(`Account ${account.Name || accountId} is inactive in QuickBooks`);
+  }
+  return account;
+}
+
+function normalizePayableLines(lines, { txnDate, allowNegative }) {
+  if (!Array.isArray(lines) || lines.length === 0) {
+    throw new Error('lines must include at least one amount, expense account, description, and date');
+  }
+  return lines.map((line, index) => {
+    const n = index + 1;
+    const amount = moneyAmount(line?.amount, `Line ${n} amount`);
+    if (!allowNegative && amount < 0) {
+      throw new Error(
+        `Line ${n} amount is negative. Record a credit with a VendorCredit, not an unpaid Bill.`
+      );
+    }
+    const expenseAccountId = line?.expenseAccountId || line?.categoryAccountId;
+    if (!expenseAccountId) throw new Error(`Line ${n} expenseAccountId is required`);
+    const description = String(line?.description || '').trim();
+    if (!description) throw new Error(`Line ${n} description is required`);
+    const date = isoDate(line?.date || line?.txnDate || txnDate, `Line ${n} date`);
+    return {
+      amount: allowNegative ? Math.abs(amount) : amount,
+      expenseAccountId: String(expenseAccountId),
+      description,
+      date,
+    };
+  });
+}
+
+function groupLinesByDate(lines) {
+  const groups = new Map();
+  for (const line of lines) {
+    const list = groups.get(line.date) || [];
+    list.push(line);
+    groups.set(line.date, list);
+  }
+  return [...groups.entries()];
+}
+
+async function payableLinesPayload(lines) {
+  const payload = [];
+  for (const line of lines) {
+    const account = await requireExistingAccount(line.expenseAccountId);
+    payload.push({
+      Amount: line.amount,
+      DetailType: 'AccountBasedExpenseLineDetail',
+      Description: line.description,
+      AccountBasedExpenseLineDetail: {
+        AccountRef: { value: String(account.Id), name: account.Name },
+      },
+    });
+  }
+  return payload;
+}
+
+function summarizeBill(bill, vendor) {
+  const totalAmt = bill?.TotalAmt ?? null;
+  const balance = bill?.Balance ?? null;
+  return {
+    id: bill?.Id || null,
+    syncToken: bill?.SyncToken ?? null,
+    txnDate: bill?.TxnDate || null,
+    dueDate: bill?.DueDate || null,
+    totalAmt,
+    balance,
+    unpaid: balance != null && totalAmt != null ? Number(balance) === Number(totalAmt) : null,
+    vendor: bill?.VendorRef?.name || vendor?.DisplayName || null,
+    vendorId: bill?.VendorRef?.value || vendor?.Id || null,
+    privateNote: bill?.PrivateNote || null,
+    status: bill?.Id ? 'created' : 'unknown',
+  };
+}
+
+function summarizeVendorCredit(credit, vendor) {
+  return {
+    id: credit?.Id || null,
+    syncToken: credit?.SyncToken ?? null,
+    txnDate: credit?.TxnDate || null,
+    totalAmt: credit?.TotalAmt ?? null,
+    balance: credit?.Balance ?? null,
+    vendor: credit?.VendorRef?.name || vendor?.DisplayName || null,
+    vendorId: credit?.VendorRef?.value || vendor?.Id || null,
+    privateNote: credit?.PrivateNote || null,
+    status: credit?.Id ? 'created' : 'unknown',
+  };
+}
+
+/**
+ * Create an unpaid QBO Bill (A/P) for an existing vendor.
+ * Does not pay the bill and does not create a BillPayment.
+ */
+export async function postQboUnpaidBill({
+  vendorId,
+  vendorName,
+  txnDate,
+  dueDate,
+  memo,
+  lines,
+} = {}) {
+  const tokens = await getValidAccessToken();
+  const vendor = await requireExistingVendor({ vendorId, vendorName });
+  const normalized = normalizePayableLines(lines, { txnDate, allowNegative: false });
+  const created = [];
+
+  for (const [date, dateLines] of groupLinesByDate(normalized)) {
+    const payload = {
+      VendorRef: { value: String(vendor.Id), name: vendor.DisplayName },
+      TxnDate: date,
+      PrivateNote: memo || undefined,
+      Line: await payableLinesPayload(dateLines),
+    };
+    if (dueDate) payload.DueDate = isoDate(dueDate, 'dueDate');
+
+    const data = await qboRequest('POST', `/v3/company/${tokens.realmId}/bill`, {
+      body: payload,
+    });
+    created.push(summarizeBill(data?.Bill, vendor));
+  }
+
+  return created.length === 1 ? created[0] : { count: created.length, bills: created };
+}
+
+/**
+ * Create a QBO VendorCredit against an existing vendor.
+ * Line amounts may be negative (a credit); QuickBooks stores the credit as a positive total.
+ * Does not apply the credit to a bill and does not create a BillPayment.
+ */
+export async function postQboVendorCredit({
+  vendorId,
+  vendorName,
+  txnDate,
+  memo,
+  lines,
+} = {}) {
+  const tokens = await getValidAccessToken();
+  const vendor = await requireExistingVendor({ vendorId, vendorName });
+  const normalized = normalizePayableLines(lines, { txnDate, allowNegative: true });
+  const created = [];
+
+  for (const [date, dateLines] of groupLinesByDate(normalized)) {
+    const payload = {
+      VendorRef: { value: String(vendor.Id), name: vendor.DisplayName },
+      TxnDate: date,
+      PrivateNote: memo || undefined,
+      Line: await payableLinesPayload(dateLines),
+    };
+
+    const data = await qboRequest('POST', `/v3/company/${tokens.realmId}/vendorcredit`, {
+      body: payload,
+    });
+    created.push(summarizeVendorCredit(data?.VendorCredit, vendor));
+  }
+
+  return created.length === 1 ? created[0] : { count: created.length, vendorCredits: created };
+}
