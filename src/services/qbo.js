@@ -1053,38 +1053,118 @@ export async function postQboTransfer({
   };
 }
 
-const DELETEABLE_TYPES = {
-  purchase: 'purchase',
-  deposit: 'deposit',
+const QBO_TXN_TYPES = {
+  purchase: { path: 'purchase', key: 'Purchase' },
+  deposit: { path: 'deposit', key: 'Deposit' },
+  bill: { path: 'bill', key: 'Bill' },
+  vendorcredit: { path: 'vendorcredit', key: 'VendorCredit' },
 };
 
+function resolveQboTxnType(transactionType) {
+  const raw = String(transactionType || '')
+    .toLowerCase()
+    .replace(/[_-\s]/g, '');
+  const aliases = {
+    purchase: 'purchase',
+    deposit: 'deposit',
+    bill: 'bill',
+    vendorcredit: 'vendorcredit',
+  };
+  const typeKey = aliases[raw];
+  if (!typeKey) {
+    throw new Error(
+      "transactionType must be 'purchase', 'deposit', 'bill', or 'vendorcredit'"
+    );
+  }
+  return { typeKey, ...QBO_TXN_TYPES[typeKey] };
+}
+
+function summarizeTxnLines(txn) {
+  return (txn?.Line || [])
+    .filter(
+      (line) =>
+        line?.DetailType === 'AccountBasedExpenseLineDetail' ||
+        line?.DetailType === 'ItemBasedExpenseLineDetail' ||
+        line?.Amount != null
+    )
+    .map((line) => ({
+      amount: line.Amount ?? null,
+      description: line.Description || null,
+      account:
+        line.AccountBasedExpenseLineDetail?.AccountRef?.name ||
+        line.ItemBasedExpenseLineDetail?.ItemRef?.name ||
+        null,
+      accountId:
+        line.AccountBasedExpenseLineDetail?.AccountRef?.value ||
+        line.ItemBasedExpenseLineDetail?.ItemRef?.value ||
+        null,
+    }));
+}
+
+function summarizeQboTransaction(txn, typeKey) {
+  const totalAmt = txn?.TotalAmt ?? txn?.Amount ?? null;
+  const balance = txn?.Balance ?? null;
+  return {
+    id: txn?.Id || null,
+    syncToken: txn?.SyncToken ?? null,
+    transactionType: typeKey,
+    txnDate: txn?.TxnDate || null,
+    dueDate: txn?.DueDate || null,
+    totalAmt,
+    balance,
+    unpaid:
+      typeKey === 'bill' && balance != null && totalAmt != null
+        ? Number(balance) === Number(totalAmt)
+        : null,
+    vendor: txn?.VendorRef?.name || txn?.EntityRef?.name || null,
+    vendorId: txn?.VendorRef?.value || txn?.EntityRef?.value || null,
+    privateNote: txn?.PrivateNote || null,
+    lines: summarizeTxnLines(txn),
+    status: txn?.Id ? 'found' : 'unknown',
+  };
+}
+
 /**
- * Delete a QBO Purchase or Deposit (fetches SyncToken first).
+ * Read one QBO Purchase, Deposit, Bill, or VendorCredit by Id.
+ */
+export async function getQboTransaction({ transactionId, transactionType }) {
+  const tokens = await getValidAccessToken();
+  if (!transactionId) throw new Error('transactionId is required');
+  const { typeKey, path, key } = resolveQboTxnType(transactionType);
+
+  const read = await qboRequest(
+    'GET',
+    `/v3/company/${tokens.realmId}/${path}/${transactionId}`
+  );
+  const current = read?.[key];
+  if (!current?.Id) {
+    throw new Error(`Could not load ${path} ${transactionId}`);
+  }
+  return summarizeQboTransaction(current, typeKey);
+}
+
+/**
+ * Delete a QBO Purchase, Deposit, Bill, or VendorCredit (fetches SyncToken first).
  */
 export async function deleteQboTransaction({ transactionId, transactionType }) {
   const tokens = await getValidAccessToken();
   if (!transactionId) throw new Error('transactionId is required');
 
-  const typeKey = String(transactionType || '').toLowerCase();
-  const entity = DELETEABLE_TYPES[typeKey];
-  if (!entity) {
-    throw new Error("transactionType must be 'purchase' or 'deposit'");
-  }
+  const { typeKey, path, key } = resolveQboTxnType(transactionType);
 
   const read = await qboRequest(
     'GET',
-    `/v3/company/${tokens.realmId}/${entity}/${transactionId}`
+    `/v3/company/${tokens.realmId}/${path}/${transactionId}`
   );
 
-  const entityKey = entity.charAt(0).toUpperCase() + entity.slice(1);
-  const current = read?.[entityKey];
+  const current = read?.[key];
   if (!current?.Id || current.SyncToken == null) {
-    throw new Error(`Could not load ${entity} ${transactionId} for delete (missing SyncToken)`);
+    throw new Error(`Could not load ${path} ${transactionId} for delete (missing SyncToken)`);
   }
 
   const data = await qboRequest(
     'POST',
-    `/v3/company/${tokens.realmId}/${entity}`,
+    `/v3/company/${tokens.realmId}/${path}`,
     {
       query: { operation: 'delete' },
       body: {
@@ -1094,7 +1174,7 @@ export async function deleteQboTransaction({ transactionId, transactionType }) {
     }
   );
 
-  const deleted = data?.[entityKey];
+  const deleted = data?.[key];
   return {
     id: deleted?.Id || String(transactionId),
     transactionType: typeKey,
