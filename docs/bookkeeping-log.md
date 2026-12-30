@@ -10,6 +10,10 @@ VendorCredit), or delete the record in QBO. Transfers: delete in QBO.
 **Adding entries:** after any approved write batch, the agent appends a section
 here (date, brief #, what, QBO ids) and commits it.
 
+## 2026-12-30 — Deluxe Drywall check 1509
+
+Check 1509, written December 30, is Loomans Kitchen Remodel. QuickBooks purchase 19241, $750.00, Contractors, memo 26130. Jobber expense on job 26130. The Dutch Mill stub for $9,066.86 was not entered: the photo does not show the check number or the job.
+
 ## 2026-11-21 — Arturo Moreno check 1500
 
 Check 1500, written November 10, is the Lorens remodel hang. QuickBooks check 18985, $2,200, Contractors, memo 26101. Jobber already had the $2,200 Arturo expense on job 26101, so no second expense was added.
