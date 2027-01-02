@@ -22,6 +22,7 @@ import {
   setVisitCrew,
   rescheduleVisit,
   getRequest,
+  createRequest,
   createAssessment,
   editAssessment,
   searchClients,
@@ -117,6 +118,7 @@ const JOBBER_OPS = [
   'set_visit_crew',
   'reschedule_visit',
   'get_request',
+  'create_request',
   'create_assessment',
   'edit_assessment',
   'create_job',
@@ -317,6 +319,15 @@ async function runJobberAction(action = {}) {
     }
     case 'get_request': {
       return getRequest(action.requestId || action.id);
+    }
+    case 'create_request': {
+      return createRequest({
+        clientId: action.clientId,
+        propertyId: action.propertyId,
+        title: action.title,
+        details: action.details || action.message,
+        message: action.message,
+      });
     }
     case 'create_assessment': {
       return createAssessment({
@@ -592,7 +603,7 @@ export const toolDefinitions = [
   {
     name: 'jobber_batch',
     description:
-      'PREFERRED Jobber tool. ONE Allow for many ops: search_clients, search_quotes, search_requests, search_jobs, search_invoices, get_job/invoice/quote, create_client, create_quote, update_quote, create_job, create_invoice (draft unless markSent), create/delete expense, schedule_visit, list_products (price book), edit_product (selling price and markup percentage only; does not change unit cost or prices already on quotes, jobs, or invoices), create_product (one new catalog item, including unit cost), list_users (crew), day_schedule, set_visit_crew, reschedule_visit. For day-of crew changes prefer crew_schedule. For voice quote meetings prefer quote_meeting (plans client+quote create/update). create_client and create_quote ARE supported — do not claim they are missing. Job, quote, request, and invoice numbers are separate sequences; search_jobs jobNumber matches Job.jobNumber only. Does NOT write to QuickBooks.',
+      'PREFERRED Jobber tool. ONE Allow for many ops: search_clients, search_quotes, search_requests, search_jobs, search_invoices, get_job/invoice/quote, create_client, create_request, create_quote, update_quote, create_job, create_invoice (draft unless markSent), create/delete expense, schedule_visit, list_products (price book), edit_product (selling price and markup percentage only; does not change unit cost or prices already on quotes, jobs, or invoices), create_product (one new catalog item, including unit cost), list_users (crew), day_schedule, set_visit_crew, reschedule_visit. For day-of crew changes prefer crew_schedule. For voice quote meetings prefer quote_meeting (plans client+quote create/update). create_client, create_request, and create_quote ARE supported — do not claim they are missing. create_request needs an existing client id; client create stays separate. Job, quote, request, and invoice numbers are separate sequences; search_jobs jobNumber matches Job.jobNumber only. Does NOT write to QuickBooks.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -642,6 +653,10 @@ export const toolDefinitions = [
               street1: { type: 'string' },
               title: { type: 'string' },
               message: { type: 'string' },
+              details: {
+                type: 'string',
+                description: 'create_request: the lead details or webform message',
+              },
               depositAmount: { type: 'number' },
               propertyId: { type: 'string' },
               requestId: { type: 'string' },

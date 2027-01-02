@@ -13,6 +13,7 @@ merge date.
 
 ## Unreleased
 
+- **Jobber request create.** Can open a work request for an existing client, with a title and the lead's details. A property id is used when given. Creating the client stays a separate step.
 - **Unpaid owner reimbursement.** Can create an unpaid QuickBooks Bill or VendorCredit for an existing vendor (default Reimbursement Brennan). The bill stays unpaid; this does not record a payment or a Jobber expense.
 - **QuickBooks bill and vendor credit delete.** Can read a Bill or VendorCredit by Id, then delete that one record. Purchase and Deposit delete is unchanged.
 - **Price book create.** Can add one Products & Services item, including the unit cost. Listing the price book also returns that cost and the markup. Editing an existing item still changes only the selling price and markup.

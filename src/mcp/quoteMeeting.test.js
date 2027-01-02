@@ -16,14 +16,15 @@ function assert(cond, msg) {
   const jobber = toolDefinitions.find((t) => t.name === 'jobber_batch');
   assert(
     /create_client/i.test(jobber.description) &&
-      /create_quote/i.test(jobber.description),
-    'jobber_batch description mentions create_client/create_quote'
+      /create_quote/i.test(jobber.description) &&
+      /create_request/i.test(jobber.description),
+    'jobber_batch description mentions create_client/create_request/create_quote'
   );
   assert(
-    /search_clients|search_quotes|search_requests|update_quote/.test(
+    /search_clients|search_quotes|search_requests|update_quote|create_request/.test(
       jobber.inputSchema.properties.actions.description
     ),
-    'jobber_batch ops include search/update quote ops'
+    'jobber_batch ops include search/update quote ops and create_request'
   );
 }
 
