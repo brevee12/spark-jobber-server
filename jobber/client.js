@@ -2450,6 +2450,117 @@ export async function getRequest(requestId) {
   };
 }
 
+/**
+ * RequestCreateInput for this Jobber version. clientId is the only required
+ * field. propertyId is optional; Jobber uses the client's last property when
+ * it is omitted. title and the lead's details/message are optional.
+ * Client create stays a separate write.
+ */
+export function buildRequestCreateInput({
+  clientId,
+  propertyId,
+  title,
+  details,
+  message,
+} = {}) {
+  const encodedClientId = toJobberEncodedId('Client', clientId);
+  if (!encodedClientId) throw new Error('clientId is required');
+
+  const input = { clientId: encodedClientId };
+  const encodedPropertyId = toJobberEncodedId('Property', propertyId);
+  if (encodedPropertyId) input.propertyId = encodedPropertyId;
+  if (title != null && String(title).trim()) input.title = String(title).trim();
+
+  const text = String(details || message || '').trim();
+  if (text) {
+    input.requestDetails = {
+      form: {
+        sections: [
+          {
+            label: 'Details',
+            items: [{ label: 'Message', answerText: text }],
+          },
+        ],
+      },
+    };
+  }
+  return input;
+}
+
+const CREATE_REQUEST = `
+  mutation CreateRequest($input: RequestCreateInput!) {
+    requestCreate(input: $input) {
+      request {
+        id
+        title
+        requestStatus
+        source
+        contactName
+        companyName
+        email
+        phone
+        client { id name }
+        property {
+          id
+          address { street1 city province postalCode }
+        }
+        createdAt
+        jobberWebUri
+      }
+      userErrors { message path }
+    }
+  }
+`;
+
+function mapCreatedRequest(request) {
+  return {
+    id: request.id,
+    title: request.title || null,
+    requestStatus: request.requestStatus,
+    source: request.source || null,
+    contactName: request.contactName || null,
+    companyName: request.companyName || null,
+    email: request.email || null,
+    phone: request.phone || null,
+    clientId: request.client?.id || null,
+    clientName: request.client?.name || null,
+    property: request.property
+      ? { id: request.property.id, address: request.property.address || null }
+      : null,
+    createdAt: request.createdAt || null,
+    jobberWebUri: request.jobberWebUri || null,
+  };
+}
+
+/**
+ * Open a Jobber work request for an existing client.
+ * Does not create the client, a property, or an assessment.
+ */
+export async function createRequest({
+  clientId,
+  propertyId,
+  title,
+  details,
+  message,
+  graphql = jobberGraphql,
+} = {}) {
+  const input = buildRequestCreateInput({
+    clientId,
+    propertyId,
+    title,
+    details,
+    message,
+  });
+  const data = await graphql(CREATE_REQUEST, { input });
+  const result = data?.requestCreate;
+  if (result?.userErrors?.length) {
+    throw new Error(result.userErrors.map((e) => e.message).join('; '));
+  }
+  const request = result?.request;
+  if (!request?.id) throw new Error('requestCreate returned no request');
+  return mapCreatedRequest(request);
+}
+
 const ASSESSMENT_FIELDS = `
   id
   title
